@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le Juste Prix</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<!-- Firebase (nécessaire uniquement pour le leaderboard partagé) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<style>
+  :root {
+    --ink: #161514;
+    --muted: #8a8680;
+    --line: #e4e1da;
+    --paper: #fbfaf8;
+    --up: #35603f;
+    --down: #8a3324;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 80px 20px;
+  }
+  main {
+    width: 100%;
+    max-width: 320px;
+    text-align: center;
+  }
+  h1 {
+    font-family: "Fraunces", serif;
+    font-weight: 500;
+    font-size: 30px;
+    margin: 0 0 40px;
+    letter-spacing: -0.01em;
+  }
+
+  @media (max-width: 480px) {
+    body { padding: 40px 20px; }
+    h1 { font-size: 26px; margin-bottom: 28px; }
+    input[type="text"] { font-size: 26px; }
+  }
+
+  form {
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    gap: 12px;
+    border-bottom: 1px solid var(--ink);
+    padding-bottom: 10px;
+    margin-bottom: 18px;
+  }
+  input[type="text"]#guessInput {
+    border: none;
+    background: none;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 30px;
+    color: var(--ink);
+    text-align: center;
+    width: 100px;
+    padding: 0;
+  }
+  input[type="text"]#guessInput:focus { outline: none; }
+  input[type="text"]#guessInput::placeholder { color: #cfccc3; }
+  input[type="text"]#guessInput:disabled { color: var(--muted); }
+
+  button {
+    border: none;
+    background: none;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink);
+    cursor: pointer;
+    padding: 0;
+  }
+  button:hover:not(:disabled) { color: var(--muted); }
+  button:disabled { color: #cfccc3; cursor: default; }
+
+  .ticks {
+    display: flex;
+    justify-content: center;
+    gap: 5px;
+    margin: 0 0 28px;
+  }
+  .tick {
+    width: 26px;
+    height: 2px;
+    background: var(--line);
+  }
+  .tick.used { background: var(--ink); }
+
+  #feedback {
+    font-family: "Fraunces", serif;
+    font-size: 20px;
+    min-height: 28px;
+    margin: 0 0 20px;
+  }
+  #feedback.up { color: var(--up); }
+  #feedback.down { color: var(--down); }
+  #feedback.won { color: var(--up); }
+  #feedback.lost { color: var(--down); }
+
+  /* ---------- Animation de victoire ---------- */
+  #celebration { display: none; margin: 0 0 30px; }
+
+  #congrats {
+    display: none;
+    font-family: "Fraunces", serif;
+    font-weight: 500;
+    font-size: 22px;
+    color: var(--up);
+    opacity: 0;
+  }
+  @keyframes celebPop {
+    0% { opacity: 0; transform: scale(0.6); }
+    70% { opacity: 1; transform: scale(1.08); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+
+  #winCountdownStage { display: none; }
+  #winCountdownLabel {
+    font-family: "Fraunces", serif;
+    font-size: 18px;
+    color: var(--ink);
+    margin-bottom: 6px;
+  }
+  #winCountdownNumber {
+    font-family: "IBM Plex Mono", monospace;
+    font-weight: bold;
+    color: var(--ink);
+    display: inline-block;
+    transition: font-size 0.25s ease;
+  }
+  #winCountdownNumber.pulse { animation: numberPop 0.35s ease-out; }
+  @keyframes numberPop {
+    0% { transform: scale(0.7); }
+    60% { transform: scale(1.15); }
+    100% { transform: scale(1); }
+  }
+
+  #surprise { display: none; }
+  .banana {
+    font-size: 70px;
+    display: inline-block;
+    animation: dance 0.5s ease-in-out infinite alternate;
+  }
+  @keyframes dance {
+    0%   { transform: rotate(-18deg) translateY(0); }
+    100% { transform: rotate(18deg) translateY(-12px); }
+  }
+  .bubble {
+    margin-top: 12px;
+    display: inline-block;
+    background: var(--ink);
+    color: var(--paper);
+    font-family: "Fraunces", serif;
+    font-weight: 500;
+    font-size: 16px;
+    padding: 8px 16px;
+    border-radius: 18px;
+    opacity: 0;
+    animation: celebPop 0.4s ease-out 0.15s forwards;
+  }
+
+  #claimMsg {
+    margin-top: 16px;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12px;
+    color: var(--muted);
+    opacity: 0;
+    animation: celebPop 0.5s ease-out forwards;
+  }
+
+  .confetti {
+    position: fixed;
+    top: -20px;
+    font-size: 18px;
+    pointer-events: none;
+    animation: fall linear forwards;
+    z-index: 50;
+  }
+  @keyframes fall {
+    to { transform: translateY(110vh) rotate(360deg); opacity: 0.2; }
+  }
+  /* ------------------------------------------- */
+
+  #recordGate {
+    display: none;
+    margin: 0 0 30px;
+  }
+  #recordGate input {
+    display: block;
+    width: 100%;
+    text-align: center;
+    border: none;
+    border-bottom: 1px solid var(--ink);
+    background: none;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 15px;
+    padding: 6px 0;
+    margin-bottom: 10px;
+    color: var(--ink);
+  }
+  #recordGate input:focus { outline: none; }
+  #recordGate button { display: block; margin: 0 auto; }
+
+  #board {
+    display: none;
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+    margin-bottom: 20px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12px;
+  }
+  th {
+    font-weight: 500;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 10px;
+    padding-bottom: 8px;
+    text-align: right;
+  }
+  th:first-child { text-align: left; }
+  td {
+    padding: 5px 0;
+    border-top: 1px solid var(--line);
+    text-align: right;
+  }
+  td:first-child { text-align: left; }
+  .me-row td { color: var(--ink); font-weight: 500; }
+
+  #countdown {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 10.5px;
+    color: var(--muted);
+    letter-spacing: 0.03em;
+    margin-top: 10px;
+  }
+
+  #setupNote {
+    display: none;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 10px;
+    color: var(--down);
+    margin-top: 16px;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+
+<main>
+  <h1>Le Juste Prix</h1>
+
+  <form id="guessForm">
+    <input id="guessInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="?" autocomplete="off" />
+    <button type="submit" id="guessBtn">Valider</button>
+  </form>
+
+  <div class="ticks" id="ticks"></div>
+
+  <p id="feedback"></p>
+
+  <div id="celebration">
+    <div id="congrats">Félicitations, c'était le bon chiffre !</div>
+
+    <div id="winCountdownStage">
+      <div id="winCountdownLabel">Surprise dans</div>
+      <div id="winCountdownNumber">10</div>
+    </div>
+
+    <div id="surprise">
+      <div class="banana">🍌</div>
+      <div class="bubble">Garde la pêche !</div>
+      <div id="claimMsg" style="display:none;">Viens chercher ton dû : @b0delair</div>
+    </div>
+  </div>
+
+  <div id="recordGate">
+    <input id="nameInput" type="text" maxlength="14" placeholder="Ton pseudo" autocomplete="off" />
+    <button id="nameBtn">Enregistrer le score</button>
+  </div>
+
+  <div id="board">
+    <table>
+      <thead>
+        <tr><th>Joueur</th><th>Parties</th><th>V</th><th>D</th></tr>
+      </thead>
+      <tbody id="leaderboardBody"></tbody>
+    </table>
+  </div>
+
+  <p id="countdown"></p>
+
+  <p id="setupNote">Configuration Firebase manquante : voir firebaseConfig dans le code source.</p>
+</main>
+
+<script>
+/* ============================================================
+   1) CONFIGURATION FIREBASE
+   ============================================================ */
+const firebaseConfig = {
+  apiKey: "AIzaSyBR_Zbuih7dj0Hm3hpt6ZtroBleCssaWn4",
+  authDomain: "justeprix-71167.firebaseapp.com",
+  databaseURL: "https://justeprix-71167-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "justeprix-71167",
+  storageBucket: "justeprix-71167.firebasestorage.app",
+  messagingSenderId: "676442906981",
+  appId: "1:676442906981:web:6e95578d28134f24fa418c"
+};
+
+const FIREBASE_READY = firebaseConfig.apiKey !== "YOUR_API_KEY";
+let db = null;
+if (FIREBASE_READY) {
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.database();
+} else {
+  document.getElementById('setupNote').style.display = 'block';
+}
+
+/* ============================================================
+   2) LOGIQUE DU JEU
+   ============================================================ */
+const MIN_NUM = 1;
+const MAX_NUM = 50;
+const MAX_ATTEMPTS = 5;
+const STORAGE_VERSION = 'v2';
+
+const form = document.getElementById('guessForm');
+const input = document.getElementById('guessInput');
+const btn = document.getElementById('guessBtn');
+const feedbackEl = document.getElementById('feedback');
+const ticksEl = document.getElementById('ticks');
+const recordGate = document.getElementById('recordGate');
+const nameInput = document.getElementById('nameInput');
+const nameBtn = document.getElementById('nameBtn');
+const boardEl = document.getElementById('board');
+const leaderboardBody = document.getElementById('leaderboardBody');
+const countdownEl = document.getElementById('countdown');
+
+input.addEventListener('input', () => {
+  input.value = input.value.replace(/[^0-9]/g, '');
+});
+
+const celebrationEl = document.getElementById('celebration');
+const congratsEl = document.getElementById('congrats');
+const winCountdownStage = document.getElementById('winCountdownStage');
+const winCountdownNumber = document.getElementById('winCountdownNumber');
+const surpriseEl = document.getElementById('surprise');
+const claimMsgEl = document.getElementById('claimMsg');
+
+function todayKey() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+// Nombre du jour déterministe : la même date produit toujours le même
+// nombre, pour tout le monde, sans avoir besoin d'une base de données.
+function hashString(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) {
+    h = (Math.imul(31, h) + str.charCodeAt(i)) | 0;
+  }
+  return h >>> 0;
+}
+function mulberry32(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function dailyNumber(dateKey) {
+  const rng = mulberry32(hashString(dateKey));
+  return Math.floor(rng() * (MAX_NUM - MIN_NUM + 1)) + MIN_NUM;
+}
+
+let state = { attempts: [], status: 'playing', secret: null, recorded: false, celebrated: false };
+let dateKey = todayKey();
+let playerName = localStorage.getItem('juste-prix-name') || null;
+
+function personalKey() { return `juste-prix-personal-${STORAGE_VERSION}-${dateKey}`; }
+
+function loadPersonalState() {
+  try {
+    const raw = localStorage.getItem(personalKey());
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return { attempts: [], status: 'playing', recorded: false, celebrated: false };
+}
+
+function savePersonalState() {
+  try {
+    localStorage.setItem(personalKey(), JSON.stringify({
+      attempts: state.attempts,
+      status: state.status,
+      recorded: state.recorded,
+      celebrated: state.celebrated
+    }));
+  } catch (e) {}
+}
+
+function savePlayerName(name) {
+  try { localStorage.setItem('juste-prix-name', name); } catch (e) {}
+}
+
+// Incrémente les stats du joueur de façon sûre (transaction), pour éviter
+// les conflits si plusieurs personnes valident un score au même moment.
+function recordResult(name, won) {
+  if (!FIREBASE_READY) return Promise.resolve();
+  return db.ref('leaderboard_' + STORAGE_VERSION + '/' + encodeKey(name)).transaction(current => {
+    const s = current || { name, games: 0, wins: 0, losses: 0 };
+    s.name = name;
+    s.games = (s.games || 0) + 1;
+    if (won) s.wins = (s.wins || 0) + 1;
+    else s.losses = (s.losses || 0) + 1;
+    return s;
+  });
+}
+
+function encodeKey(name) {
+  // Firebase interdit certains caractères dans les clés (. # $ [ ] /)
+  return name.replace(/[.#$\[\]\/]/g, '_');
+}
+
+function renderLeaderboardFromSnapshot(snapshot) {
+  const data = snapshot.val() || {};
+  const rows = Object.values(data);
+  rows.sort((a, b) => (b.wins || 0) - (a.wins || 0) || (b.games || 0) - (a.games || 0));
+  leaderboardBody.innerHTML = '';
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    if (r.name === playerName) tr.classList.add('me-row');
+    tr.innerHTML = `<td>${escapeHtml(r.name)}</td><td>${r.games || 0}</td><td>${r.wins || 0}</td><td>${r.losses || 0}</td>`;
+    leaderboardBody.appendChild(tr);
+  });
+}
+
+function watchLeaderboard() {
+  if (!FIREBASE_READY) return;
+  db.ref('leaderboard_' + STORAGE_VERSION).on('value', renderLeaderboardFromSnapshot);
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function renderTicks() {
+  ticksEl.innerHTML = '';
+  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+    const t = document.createElement('div');
+    t.className = 'tick' + (i < state.attempts.length ? ' used' : '');
+    ticksEl.appendChild(t);
+  }
+}
+
+function renderFeedback() {
+  feedbackEl.className = '';
+  if (state.status === 'won') {
+    feedbackEl.textContent = 'Gagn\u00e9';
+    feedbackEl.classList.add('won');
+  } else if (state.status === 'lost') {
+    feedbackEl.textContent = 'Perdu : ' + state.secret;
+    feedbackEl.classList.add('lost');
+  } else if (state.attempts.length === 0) {
+    feedbackEl.textContent = '';
+  } else {
+    const last = state.attempts[state.attempts.length - 1];
+    if (last.result === 'up') {
+      feedbackEl.textContent = 'Plus grand';
+      feedbackEl.classList.add('up');
+    } else {
+      feedbackEl.textContent = 'Plus petit';
+      feedbackEl.classList.add('down');
+    }
+  }
+}
+
+function renderRecordGate() {
+  const finished = state.status !== 'playing';
+  recordGate.style.display = (FIREBASE_READY && finished && !state.recorded && !playerName) ? 'block' : 'none';
+}
+
+function renderBoard() {
+  const finished = state.status !== 'playing';
+  boardEl.style.display = (FIREBASE_READY && finished) ? 'block' : 'none';
+}
+
+function renderForm() {
+  input.disabled = state.status !== 'playing';
+  btn.disabled = state.status !== 'playing';
+}
+
+function renderAll() {
+  renderTicks();
+  renderFeedback();
+  renderForm();
+  renderRecordGate();
+  renderBoard();
+}
+
+/* ---------- Animation de victoire ---------- */
+const CELEB_START = 10;
+const CELEB_MIN_SIZE = 34;
+const CELEB_MAX_SIZE = 90;
+
+function sizeForCount(n) {
+  const progress = (CELEB_START - n) / (CELEB_START - 1);
+  return CELEB_MIN_SIZE + progress * (CELEB_MAX_SIZE - CELEB_MIN_SIZE);
+}
+
+function launchConfetti() {
+  const emojis = ['🎉', '✨', '🍌'];
+  for (let i = 0; i < 18; i++) {
+    const el = document.createElement('div');
+    el.className = 'confetti';
+    el.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+    el.style.left = Math.random() * 100 + 'vw';
+    el.style.animationDuration = (2 + Math.random() * 1.5) + 's';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 4000);
+  }
+}
+
+function playCelebration() {
+  celebrationEl.style.display = 'block';
+  celebrationEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  congratsEl.style.display = 'block';
+  congratsEl.style.animation = 'celebPop 0.4s ease-out forwards';
+  winCountdownStage.style.display = 'none';
+  surpriseEl.style.display = 'none';
+  claimMsgEl.style.display = 'none';
+
+  setTimeout(() => {
+    congratsEl.style.display = 'none';
+    winCountdownStage.style.display = 'block';
+
+    let n = CELEB_START;
+    winCountdownNumber.textContent = n;
+    winCountdownNumber.style.fontSize = sizeForCount(n) + 'px';
+
+    const interval = setInterval(() => {
+      n--;
+      if (n <= 0) {
+        clearInterval(interval);
+        winCountdownStage.style.display = 'none';
+        surpriseEl.style.display = 'block';
+        claimMsgEl.style.display = 'none';
+        launchConfetti();
+        setTimeout(() => {
+          claimMsgEl.style.display = 'block';
+          claimMsgEl.style.animation = 'none';
+          void claimMsgEl.offsetWidth;
+          claimMsgEl.style.animation = 'celebPop 0.5s ease-out forwards';
+        }, 5000);
+      } else {
+        winCountdownNumber.textContent = n;
+        winCountdownNumber.style.fontSize = sizeForCount(n) + 'px';
+        winCountdownNumber.classList.remove('pulse');
+        void winCountdownNumber.offsetWidth;
+        winCountdownNumber.classList.add('pulse');
+      }
+    }, 1000);
+  }, 3000);
+}
+/* -------------------------------------------- */
+
+async function finishGameIfNeeded() {
+  if (state.status === 'playing') return;
+
+  if (state.status === 'won' && !state.celebrated) {
+    state.celebrated = true;
+    savePersonalState();
+    playCelebration();
+  }
+
+  if (state.recorded) return;
+  if (playerName && FIREBASE_READY) {
+    state.recorded = true;
+    await recordResult(playerName, state.status === 'won');
+    savePersonalState();
+  }
+  renderAll();
+}
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (state.status !== 'playing') return;
+
+  const val = parseInt(input.value, 10);
+  if (isNaN(val) || val < MIN_NUM || val > MAX_NUM) return;
+
+  let result;
+  if (val === state.secret) {
+    result = 'win';
+    state.status = 'won';
+  } else if (val < state.secret) {
+    result = 'up';
+  } else {
+    result = 'down';
+  }
+
+  state.attempts.push({ guess: val, result });
+
+  if (state.status !== 'won' && state.attempts.length >= MAX_ATTEMPTS) {
+    state.status = 'lost';
+  }
+
+  input.value = '';
+  savePersonalState();
+  renderAll();
+  if (state.status !== 'playing') {
+    input.blur();
+    await finishGameIfNeeded();
+  }
+});
+
+nameBtn.addEventListener('click', async () => {
+  const name = nameInput.value.trim().slice(0, 14);
+  if (!name) return;
+  playerName = name;
+  savePlayerName(name);
+  await finishGameIfNeeded();
+});
+
+// Compte à rebours avant que le nombre du jour change (minuit) ; recharge
+// automatiquement la partie dès que la date change.
+function updateCountdown() {
+  const now = new Date();
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
+  const diff = midnight - now;
+  const h = String(Math.floor(diff / 3600000)).padStart(2, '0');
+  const m = String(Math.floor((diff % 3600000) / 60000)).padStart(2, '0');
+  const s = String(Math.floor((diff % 60000) / 1000)).padStart(2, '0');
+  countdownEl.textContent = 'Nouveau nombre dans ' + h + ':' + m + ':' + s;
+
+  const newKey = todayKey();
+  if (newKey !== dateKey) {
+    dateKey = newKey;
+    init();
+  }
+}
+
+async function init() {
+  state.secret = dailyNumber(dateKey);
+  const personal = loadPersonalState();
+  state.attempts = personal.attempts || [];
+  state.status = personal.status || 'playing';
+  state.recorded = personal.recorded || false;
+  state.celebrated = personal.celebrated || false;
+
+  celebrationEl.style.display = 'none';
+
+  renderAll();
+  watchLeaderboard();
+
+  if (state.status !== 'playing') {
+    await finishGameIfNeeded();
+  }
+}
+
+setInterval(updateCountdown, 1000);
+updateCountdown();
+init();
+</script>
+</body>
+</html>
